@@ -6,6 +6,9 @@
 // can't (some sandboxes break the TLS), the Google-dependent checks
 // warn instead of failing — the parsers are unit-tested in
 // worker/lib/maplink.test.js.
+// Once the trip's nights are in the past Google can't price them any more and
+// quotes some later nights instead; the rate must then still say which nights
+// it is for (never a price with no dates), which is what's checked from then on.
 // Standalone use: TEST_BASE=http://localhost:8791 node tests/robustness/google.mjs
 const B = process.env.TEST_BASE || 'http://localhost:8791';
 const J = async (m, p, o) => {
@@ -27,9 +30,11 @@ if (!made.ok || made.listing?.kind !== 'hotel') {
 }
 const L = made.listing;
 const dated = r => r?.source === 'google' && r.checkIn === '2026-11-26' && r.checkOut === '2026-11-29';
+const bookable = Date.now() < Date.parse('2026-11-26T00:00:00-07:00'); // the trip's first night, Denver time
+const datesOk = r => (bookable ? r.dates === 'Nov 26 – 29' : typeof r.dates === 'string' && r.dates.length > 0);
 ck('hotel created from the maps link', L.roomId?.startsWith('map:'), L.roomId);
 if (dated(L.rate)) {
-  ck('rate is dated for the trip', L.rate.dates === 'Nov 26 – 29' && L.rate.nightly > 0, JSON.stringify(L.rate));
+  ck(bookable ? 'rate is dated for the trip' : 'rate says which nights it is for (the trip is over)', datesOk(L.rate) && L.rate.nightly > 0, JSON.stringify(L.rate));
   if (L.rate.provider) ck('entity remembered for refreshes', typeof L.rate.entity === 'string' && L.rate.entity.length > 5, L.rate.entity);
 } else warn('dated rate on add (got ' + (L.rate ? JSON.stringify(L.rate) : 'none') + ')');
 
@@ -47,7 +52,7 @@ ck('manual rate cleared', cleared.ok === true && cleared.listing?.rate === null,
 await J('POST', '/api/prices', { id: L.id, force: true });
 const st2 = await J('GET', '/api/state');
 const after2 = (st2.listings || []).find(l => l.id === L.id);
-if (dated(after2?.rate)) ck('prices run restored a dated rate', after2.rate.dates === 'Nov 26 – 29', JSON.stringify(after2.rate));
+if (dated(after2?.rate)) ck('prices run restored a dated rate', datesOk(after2.rate), JSON.stringify(after2.rate));
 else warn('dated rate via prices refresh');
 
 console.log(`GOOGLE: ${pass} passed, ${fail} failed`);
