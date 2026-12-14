@@ -2,31 +2,32 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { fmtMoney, sameName } from '../../lib/format.js';
 import { useSession } from '../../session/SessionContext.jsx';
+import { useProject } from '../../session/ProjectContext.jsx';
 import ExpenseForm from './ExpenseForm.jsx';
 import Balances from './Balances.jsx';
 import ExpenseList from './ExpenseList.jsx';
 
-// 分账的人：全员共用的用户名单（登录时选的名字）+ 自己 + 账里出现过的名字。
-// 这里不单独加人 —— 名单就一份，和登录、投票共用，免得两边对不上。
-function knownNames(users, me, expenses) {
+// 分账的人：这趟行程的成员 + 账里出现过的名字（记进账里的人服务器会顺手加进成员，两边对得上）。
+// 加人、移人在「成员」里（下面那排名字旁边的按钮），这里不单独维护名单。
+function knownNames(members, expenses) {
   const out = [];
   const push = n => { n = String(n || '').trim(); if (n && !out.some(x => sameName(x, n))) out.push(n); };
-  users.forEach(u => push(u.name));
-  push(me);
+  members.forEach(push);
   expenses.forEach(e => { push(e.paidBy); (e.splitAmong || []).forEach(push); });
   return out;
 }
 
 export default function SplitView({ active }) {
-  const { name, users, setUsers } = useSession();
+  const { name, setUsers } = useSession();
+  const { members, reload, openMembers } = useProject();
   const [ledger, setLedger] = useState({ expenses: [], balances: {}, settlements: [] });
-  const names = useMemo(() => knownNames(users, name, ledger.expenses), [users, name, ledger.expenses]);
+  const names = useMemo(() => knownNames(members, ledger.expenses), [members, ledger.expenses]);
 
   // 后端返回的账本（和可能更新了的用户列表）
   const apply = useCallback(r => {
     setLedger(prev => ({ expenses: r.expenses || prev.expenses, balances: r.balances || prev.balances, settlements: r.settlements || prev.settlements }));
-    if (r.users) setUsers(r.users);
-  }, [setUsers]);
+    if (r.users) { setUsers(r.users); reload(); } // 记了一笔：账里的新人已经进了成员
+  }, [setUsers, reload]);
   const load = useCallback(async () => {
     try { const r = await api('/api/split'); if (r.ok) apply(r); } catch (e) {}
   }, [apply]);
@@ -63,6 +64,7 @@ export default function SplitView({ active }) {
               <span className="avatar w-5 h-5 text-[10px]">{Array.from(n)[0].toUpperCase()}</span>{n}
             </span>
           )) : <span className="text-sm text-slate-400">还没有人</span>}
+          <button onClick={openMembers} className="text-xs font-bold text-indigo-600 hover:underline ml-1">＋ 加人 / 改成员</button>
         </div>
       </section>
 

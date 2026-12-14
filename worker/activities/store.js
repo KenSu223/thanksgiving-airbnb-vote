@@ -1,27 +1,32 @@
 // Where the activity candidates and their votes are stored: one
-// document for the whole group (activities span all three bases of
-// the trip), kept in the store (worker/store) under its old KV key;
+// document per project (the first project's spans all three bases of
+// that trip and starts from the seed cards; a new project starts
+// empty), kept in the store (worker/store) under its old KV key
+// (activities:<project>:v1 for the others);
 // the store imports the legacy KV value on first read. Writes go
 // through updateActivities so concurrent votes/adds can't overwrite
 // each other.
-import { SEED } from './seed.js';
+import { SEED as DENVER_SEED } from './seed.js';
+import { DEFAULT_PROJECT, PROJECT_KEYS, docKey } from '../config/trips.js';
 import { readDoc, transact } from '../lib/store.js';
 
-const ACTIVITIES_KEY = 'activities:v1';
+const keyOf = project => docKey('activities', project);
+const seedOf = project => (project === DEFAULT_PROJECT || !project ? DENVER_SEED : []);
 // Changes whenever the seed list changes, so a deploy with new/edited
 // cards refreshes their text on next read without touching anyone's votes.
 // The v2 prefix marks the seed gaining place/lat/lng pins.
-const SEED_STAMP = 'v2|' + SEED.map(s => s.id).join(',');
+const stampOf = project => 'v2|' + seedOf(project).map(s => s.id).join(',');
 
-const isFresh = doc => !!(doc && doc.seedStamp === SEED_STAMP && Array.isArray(doc.items));
+const isFresh = (doc, project) => !!(doc && doc.seedStamp === stampOf(project) && Array.isArray(doc.items));
 
 // Bring a stored document up to the current seed, keeping votes.
 // First run (or the seed changed): rebuild from the seed, keeping the
 // votes of any card that was already there. Seed cards someone deleted
 // stay deleted (removedIds tombstones), and cards members added
 // themselves (ids not in the seed) are carried over untouched.
-function normalizeActivities(doc) {
-  if (isFresh(doc)) {
+function normalizeActivities(doc, project) {
+  const SEED = seedOf(project), SEED_STAMP = stampOf(project);
+  if (isFresh(doc, project)) {
     if (!Array.isArray(doc.removedIds)) doc.removedIds = [];
     return doc;
   }
@@ -35,21 +40,22 @@ function normalizeActivities(doc) {
   return { seedStamp: SEED_STAMP, items, removedIds, updatedAt: Date.now() };
 }
 
-export async function getActivities(env) {
+export async function getActivities(env, project) {
+  const ACTIVITIES_KEY = keyOf(project);
   const { doc } = await readDoc(env, ACTIVITIES_KEY);
-  if (isFresh(doc)) return normalizeActivities(doc);
+  if (isFresh(doc, project)) return normalizeActivities(doc, project);
   // Persist the seed merge once, through the versioned write path.
   return transact(env, ACTIVITIES_KEY, async current => {
-    const normalized = normalizeActivities(current);
-    return isFresh(current) ? { result: normalized } : { doc: normalized, result: normalized };
+    const normalized = normalizeActivities(current, project);
+    return isFresh(current, project) ? { result: normalized } : { doc: normalized, result: normalized };
   });
 }
 
 // fn(doc) mutates the freshest (seed-merged) document and returns the
 // handler's result; the commit is version-checked (see lib/store.js).
-export async function updateActivities(env, fn) {
-  return transact(env, ACTIVITIES_KEY, async current => {
-    const doc = normalizeActivities(current);
+export async function updateActivities(env, project, fn) {
+  return transact(env, keyOf(project), async current => {
+    const doc = normalizeActivities(current, project);
     const result = await fn(doc);
     doc.updatedAt = Date.now();
     return { doc, result };
@@ -57,7 +63,7 @@ export async function updateActivities(env, fn) {
 }
 
 // True for ids that came from the seed (vs. cards members added).
-export const isSeedId = id => SEED.some(s => s.id === id);
+export const isSeedId = (id, project) => seedOf(project).some(s => s.id === id);
 
 // Remove one person's activity votes (thorough user deletion,
 // users/retire.js). Cards they added stay — the group may have voted on
@@ -65,7 +71,7 @@ export const isSeedId = id => SEED.some(s => s.id === id);
 export async function scrubUserFromActivities(env, user) {
   const key = user.name.toLowerCase();
   let removed = 0;
-  await updateActivities(env, doc => {
+  for (const project of PROJECT_KEYS) await updateActivities(env, project, doc => {
     for (const a of doc.items) {
       const before = (a.votes || []).length;
       a.votes = (a.votes || []).filter(v => !(!!user.token && v.token === user.token) && String(v.name || '').toLowerCase() !== key);

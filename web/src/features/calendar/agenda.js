@@ -1,15 +1,16 @@
 // 日历：把各个页面的数据变成一条条「事件」，再按天排好。
 // 每个来源一个函数（住宿、航班……），以后餐厅和活动的报名加一个来源就行。
-// 事件：{ id, at: UTC 毫秒 | null（全天）, date: 'YYYY-MM-DD'（丹佛日期）, icon, title, detail, tone, link }
-import { TRIPS } from '../../lib/config.js';
+// 事件：{ id, at: UTC 毫秒 | null（全天）, date: 'YYYY-MM-DD'（行程当地的日期）, icon, title, detail, tone, link }
+import { TRIPS, current } from '../../lib/config.js';
 import { sortListings, isBooked } from '../hunt/price.js';
 import { departureRuns, duration, localTime, pickupRuns } from '../flights/plan.js';
 
-export const TZ = 'America/Denver'; // 行程都在科罗拉多，日历按丹佛时间排
+// 日历按这趟行程当地的时间排（Denver 那趟是丹佛时间，Dallas 是达拉斯时间）；TRIPS 是现在这趟行程的几段
+export const tzNow = () => current.P?.tz || 'America/Denver';
 export const ALL = '__all__';
 
-export const dateOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
-const timeOf = ms => localTime(ms, TZ, false);
+export const dateOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: tzNow(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const timeOf = ms => localTime(ms, tzNow(), false);
 const addDays = (date, n) => { const d = new Date(date + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 

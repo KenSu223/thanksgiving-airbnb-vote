@@ -3,18 +3,26 @@ import { NAV_GROUPS, VIEWS } from '../lib/config.js';
 import { load, save } from '../lib/storage.js';
 import NavIcon from './NavIcon.jsx';
 import PresencePanel from './PresencePanel.jsx';
+import { useProject } from '../session/ProjectContext.jsx';
+import '../features/projects/projects.css';
 import { reduceMotion } from '../lib/motion.js';
 import './nav.css';
 
-// 左侧导航（md 以上，也包括横过来的手机）：按 config 里的分组和顺序全摆出来，每组上面一个小组名。
+// 左侧导航（md 以上，也包括横过来的手机）：最上面是现在这趟行程的名字，下面两个小按钮换行程、看成员；
+// 然后按 config 里的分组和顺序全摆出来，每组上面一个小组名。
 // 比屏幕高时侧栏自己上下滑；矮屏幕上收紧（nav.css）
-export function Sidebar({ view, onView }) {
+export function Sidebar({ view, onView, onProjects }) {
+  const { P, members, openMembers } = useProject();
   return (
     <aside id="sidebar" className="hidden md:flex flex-col w-64 shrink-0 h-screen sticky top-0 px-4 py-6">
       <div className="side-brand px-2 mb-8">
         <img src="/icon.svg" alt="" width="40" height="40" className="w-10 h-10 rounded-xl mb-3 shadow-md" />
-        <div className="font-extrabold text-lg leading-tight">Denver 感恩节之旅</div>
-        <div className="side-tag text-xs text-slate-500 mt-1">Thanksgiving 2026 · 大家一起</div>
+        <div className="font-extrabold text-lg leading-tight">{P.name}</div>
+        <div className="side-tag text-xs text-slate-500 mt-1">{P.tag} · 大家一起</div>
+        <div className="flex flex-wrap gap-1.5 mt-3">
+          <button className="proj-chip" onClick={onProjects} title="换一趟行程"><span aria-hidden="true">⇄</span>换行程</button>
+          <button className="proj-chip" onClick={openMembers} title="这趟行程的成员"><span aria-hidden="true">👥</span>成员 {members.length}</button>
+        </div>
       </div>
       <nav className="flex flex-col" aria-label="主导航">
         {NAV_GROUPS.map(([g, label]) => (

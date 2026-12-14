@@ -1,0 +1,34 @@
+/* 选项目的页面：一趟旅行一张大卡片 */
+.proj-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 4.5rem 1rem 6rem; }
+.proj-grid { display: grid; gap: 1.1rem; width: 100%; max-width: 46rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+.proj-card { position: relative; text-align: left; border-radius: 26px; padding: 1.35rem 1.35rem 1.2rem; cursor: pointer; overflow: hidden;
+  transition: transform .18s, box-shadow .2s; }
+.proj-card:hover { transform: translateY(-3px); box-shadow: 0 18px 40px -18px rgba(30,50,110,.45); }
+.proj-card:active { transform: scale(.985); }
+.proj-card:focus-visible { outline: 3px solid #818cf8; outline-offset: 3px; }
+.proj-emoji { display: grid; place-items: center; width: 3.4rem; height: 3.4rem; border-radius: 1.1rem; font-size: 1.9rem;
+  box-shadow: 0 8px 20px -8px rgba(30,50,110,.5), inset 0 1px 0 rgba(255,255,255,.5); }
+.proj-denver .proj-emoji { background: linear-gradient(135deg, #f59e0b, #b45309); }
+.proj-dallas .proj-emoji { background: linear-gradient(135deg, #16a34a, #b91c1c); }
+.proj-here { position: absolute; top: .9rem; right: .9rem; }
+.proj-faces { display: flex; align-items: center; margin-top: .9rem; min-height: 1.75rem; }
+.proj-faces .avatar { width: 1.75rem; height: 1.75rem; font-size: .7rem; margin-left: -.4rem; box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
+.proj-faces .avatar:first-child { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) { .proj-card { transition: none; } .proj-card:hover { transform: none; } }
+
+/* 页面里的项目名（侧栏品牌区、手机标题上面）：点一下换项目 */
+.proj-chip { display: inline-flex; align-items: center; gap: .4rem; max-width: 100%; border-radius: 9999px; padding: .2rem .7rem .2rem .45rem;
+  font-size: .8rem; font-weight: 700; color: var(--ink-2); background: rgba(255,255,255,.5); border: 1px solid rgba(255,255,255,.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75); transition: background .2s; }
+.proj-chip:hover { background: rgba(255,255,255,.85); color: var(--ink); }
+.proj-chip span.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 成员 / 项目设置弹窗 */
+.mem-sheet { max-height: min(88vh, 46rem); overflow-y: auto; overscroll-behavior: contain; }
+.mem-list { display: flex; flex-wrap: wrap; gap: .4rem; }
+.mem-pill { display: inline-flex; align-items: center; gap: .4rem; border-radius: 9999px; padding: .25rem .75rem .25rem .25rem; font-size: .875rem; font-weight: 600;
+  border: 1px solid #e2e8f0; background: rgba(255,255,255,.6); color: #94a3b8; transition: background .15s, color .15s, border-color .15s; }
+.mem-pill:hover { border-color: #a5b4fc; }
+.mem-pill.on { background: #4f46e5; border-color: #4f46e5; color: #fff; box-shadow: 0 4px 10px -4px rgba(79,70,229,.6); }
+.mem-pill:disabled { opacity: .55; }
+.mem-pill .avatar { width: 1.4rem; height: 1.4rem; font-size: .65rem; }

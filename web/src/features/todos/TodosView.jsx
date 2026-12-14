@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useSession } from '../../session/SessionContext.jsx';
+import { useProject } from '../../session/ProjectContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import TodoForm from './TodoForm.jsx';
@@ -15,13 +16,13 @@ const order = (a, b) => (a.done - b.done) || ((a.due || '9999') < (b.due || '999
 
 // ✅ 待办：出发前 / 旅途中 / 回来后，谁都能加、能指派、能自己认领
 export default function TodosView({ active }) {
-  const { name, users, ensureName } = useSession();
+  const { name, ensureName } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
   const [items, setItems] = useState(null);
   const [filter, setFilter] = useState('all');
   const [busy, setBusy] = useState(false);
-  const people = users.map(u => u.name);
+  const people = useProject().members; // 能指派给谁：这趟行程的成员
 
   const load = useCallback(async () => {
     try { const r = await api('/api/todos'); if (r.ok) setItems(r.items); } catch (e) {}

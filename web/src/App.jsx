@@ -21,6 +21,9 @@ import ActivitiesView from './features/activities/ActivitiesView.jsx';
 import CalendarView from './features/calendar/CalendarView.jsx';
 import CarsView from './features/cars/CarsView.jsx';
 import TodosView from './features/todos/TodosView.jsx';
+import ProjectsPage from './features/projects/ProjectsPage.jsx';
+import { ProjectProvider, useProject } from './session/ProjectContext.jsx';
+import { PROJECTS } from './lib/config.js';
 import { useHashRoute } from './lib/useHashRoute.js';
 
 // 每个页面一直挂着（切走只是藏起来），回来时房源、地图、牌桌都还在；切回来时淡入一下。
@@ -43,8 +46,44 @@ function Pane({ active, animKey, children }) {
   return <div ref={ref} hidden={!active}>{children}</div>;
 }
 
-function Shell() {
-  const [{ trip, view }, setRoute] = useHashRoute();
+// 一个项目（一趟旅行）里的所有页面。项目或它的日期变了，App 给它换 key，整块重新挂载
+function Shell({ view, trip, setRoute }) {
+  const { ready } = useProject();
+  const goView = v => { if (v === view) return; setRoute({ view: v }); window.scrollTo({ top: 0 }); };
+  const toProjects = () => { setRoute({ project: null }); window.scrollTo({ top: 0 }); };
+
+  return (
+    <div className="md:flex min-h-screen">
+      <Sidebar view={view} onView={goView} onProjects={toProjects} />
+      <BottomNav view={view} onView={goView} />
+      <div className="flex-1 min-w-0 pb-24 md:pb-0">
+        <Header view={view} trip={trip} onTrip={t => setRoute({ trip: t })} onView={goView} onProjects={toProjects} />
+        <main className="max-w-6xl mx-auto px-4 py-6">
+          {/* 成员和日期拿到了再画页面：每页一挂上就按对的日期、对的名单去取数据 */}
+          {!ready ? <p className="text-slate-400 text-center py-10">加载中…</p> : (
+            <>
+              <Pane active={view === 'calendar'}><CalendarView active={view === 'calendar'} /></Pane>
+              <Pane active={view === 'hunt'} animKey={trip}><HuntView trip={trip} active={view === 'hunt'} /></Pane>
+              <Pane active={view === 'food'} animKey={trip}><FoodView trip={trip} active={view === 'food'} /></Pane>
+              <Pane active={view === 'split'}><SplitView active={view === 'split'} /></Pane>
+              <Pane active={view === 'games'}><GamesView active={view === 'games'} /></Pane>
+              <Pane active={view === 'angel'}><AngelView active={view === 'angel'} /></Pane>
+              <Pane active={view === 'flights'}><FlightsView active={view === 'flights'} /></Pane>
+              <Pane active={view === 'cars'}><CarsView active={view === 'cars'} /></Pane>
+              <Pane active={view === 'todos'}><TodosView active={view === 'todos'} /></Pane>
+              <Pane active={view === 'activities'}><ActivitiesView active={view === 'activities'} /></Pane>
+            </>
+          )}
+          <p className="md:hidden text-center text-slate-400 text-sm mt-10 mb-6">有链接的人都能加房源、投票、记账 · 数据实时共享</p>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+// 最外面：开场动画、登录、悬浮球是全站的；中间要么是选项目的页面，要么是一个项目
+function Root() {
+  const [{ project, trip, view }, setRoute] = useHashRoute();
   const { name, openLogin } = useSession();
   const [splashDone, setSplashDone] = useState(false);
   const askedOnce = useRef(false);
@@ -56,35 +95,21 @@ function Shell() {
     if (!name) openLogin();
   }, [splashDone, name, openLogin]);
 
-  const goView = v => { if (v === view) return; setRoute({ view: v }); window.scrollTo({ top: 0 }); };
+  // 浏览器标签页的名字跟着项目走
+  useEffect(() => { document.title = (project ? PROJECTS[project].name : '我们的旅行') + ' · 选房 + 分账'; }, [project]);
 
   return (
-    <div className="md:flex min-h-screen">
-      <Splash onDone={() => setSplashDone(true)} />
-      <Sidebar view={view} onView={goView} />
-      <BottomNav view={view} onView={goView} />
-      <div className="flex-1 min-w-0 pb-24 md:pb-0">
-        <Header view={view} trip={trip} onTrip={t => setRoute({ trip: t })} onView={goView} />
-        <main className="max-w-6xl mx-auto px-4 py-6">
-          <Pane active={view === 'calendar'}><CalendarView active={view === 'calendar'} /></Pane>
-          <Pane active={view === 'hunt'} animKey={trip}><HuntView trip={trip} active={view === 'hunt'} /></Pane>
-          <Pane active={view === 'food'} animKey={trip}><FoodView trip={trip} active={view === 'food'} /></Pane>
-          <Pane active={view === 'split'}><SplitView active={view === 'split'} /></Pane>
-          <Pane active={view === 'games'}><GamesView active={view === 'games'} /></Pane>
-          <Pane active={view === 'angel'}><AngelView active={view === 'angel'} /></Pane>
-          <Pane active={view === 'flights'}><FlightsView active={view === 'flights'} /></Pane>
-          <Pane active={view === 'cars'}><CarsView active={view === 'cars'} /></Pane>
-          <Pane active={view === 'todos'}><TodosView active={view === 'todos'} /></Pane>
-          <Pane active={view === 'activities'}><ActivitiesView active={view === 'activities'} /></Pane>
-          <p className="md:hidden text-center text-slate-400 text-sm mt-10 mb-6">有链接的人都能加房源、投票、记账 · 数据实时共享</p>
-        </main>
-      </div>
+    <>
+      <Splash project={project} onDone={() => setSplashDone(true)} />
+      {project
+        ? <ProjectProvider key={project} project={project}>{(_, stamp) => <Shell key={stamp} view={view} trip={trip} setRoute={setRoute} />}</ProjectProvider>
+        : <ProjectsPage onPick={p => { setRoute({ project: p }); window.scrollTo({ top: 0 }); }} />}
       <AccountButton />
       <LoginModal />
       <BindNag />
       <PollFab />
       <ChatFab />
-    </div>
+    </>
   );
 }
 
@@ -94,7 +119,7 @@ export default function App() {
       <PresenceProvider>
         <ToastProvider>
           <ConfirmProvider>
-            <Shell />
+            <Root />
           </ConfirmProvider>
         </ToastProvider>
       </PresenceProvider>

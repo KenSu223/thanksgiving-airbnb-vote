@@ -2,41 +2,46 @@
 // number, date, the other airport and the two local times; the server checks
 // the airports against the airport list, works out UTC times and duration
 // across time zones, and sends back airport details for the map.
-// Stored in the store (worker/store) under flights:v1 — its old KV key,
-// imported on first read — keyed by lower-cased user name.
+// One set per project (?p=…), listing its members. Stored in the store
+// (worker/store) under flights:v1 for the first project — its old KV key,
+// imported on first read — and flights:<project>:v1 for the others, keyed by
+// lower-cased user name.
 import { j } from '../lib/http.js';
 import { readDoc, transact } from '../lib/store.js';
-import { cleanName, getUsers, sameName } from '../users/users.js';
+import { cleanName, sameName } from '../users/users.js';
+import { PROJECT_KEYS, docKey, projectOf } from '../config/trips.js';
+import { addMembers, getRoster } from '../projects/store.js';
 import { AIRPORTS } from './airports.js';
 import { localToUtc, utcToLocalDate } from './time.js';
 
-const KEY = 'flights:v1';
+const keyOf = project => docKey('flights', project);
 const byIata = new Map(AIRPORTS.map(a => [a[0], a]));
 const airport = code => {
   const a = byIata.get(String(code || '').toUpperCase());
   return a && { iata: a[0], name: a[1], city: a[2], country: a[3], lat: a[4], lng: a[5], tz: a[6] };
 };
 
-async function getFlights(env) {
-  const { doc } = await readDoc(env, KEY);
+async function getFlights(env, project) {
+  const { doc } = await readDoc(env, keyOf(project));
   return doc || {};
 }
 
 // fn(all) mutates the freshest flights document and returns the
 // handler's result; the commit is version-checked (see lib/store.js).
-async function updateFlights(env, fn) {
-  return transact(env, KEY, async doc => {
+async function updateFlights(env, project, fn) {
+  return transact(env, keyOf(project), async doc => {
     const all = doc || {};
     const result = await fn(all);
     return { doc: all, result };
   });
 }
 
-// The caller, if their name and token match the user list.
-async function caller(env, name, token) {
-  const users = await getUsers(env);
+// The caller, if their name and token match the user list; `users` is every
+// account, `members` the project's.
+async function caller(env, project, name, token) {
+  const { users, members } = await getRoster(env, project);
   const user = users.find(u => sameName(u.name, cleanName(name)));
-  return { users, user: user && token && user.token === token ? user : null };
+  return { users, members, user: user && token && user.token === token ? user : null };
 }
 
 // Validate one flight from the form. Returns { error } or { flight }.
@@ -75,35 +80,40 @@ function view(users, all) {
   return { ok: true, people };
 }
 
-async function handleGet(req, env) {
-  return j(view(await getUsers(env), await getFlights(env)));
+async function handleGet(req, env, url) {
+  const project = projectOf(url);
+  return j(view((await getRoster(env, project)).members, await getFlights(env, project)));
 }
 
 // Save someone's flights (your own, or a friend's who isn't using the app).
-async function handleSave(req, env) {
+async function handleSave(req, env, url) {
+  const project = projectOf(url);
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
-  const { users, user } = await caller(env, body.name, body.token);
+  const { users, user } = await caller(env, project, body.name, body.token);
   if (!user) return j({ ok: false, error: '先登录' });
   const target = users.find(u => sameName(u.name, cleanName(body.for || user.name)));
   if (!target) return j({ ok: false, error: '没有这个人' });
   const a = readFlight(body.arrival, '到达航班'), d = readFlight(body.departure, '离开航班');
   if (a.error || d.error) return j({ ok: false, error: a.error || d.error });
   const key = target.name.toLowerCase();
-  const all = await updateFlights(env, all => {
+  // Someone whose flights for this trip are being saved is on the trip.
+  await addMembers(env, project, [target.name]);
+  const all = await updateFlights(env, project, all => {
     all[key] = { ...all[key], arrival: a.flight, departure: d.flight, noFlight: !!body.noFlight, updatedAt: Date.now(), updatedBy: user.name };
     return all;
   });
-  return j(view(users, all));
+  return j(view((await getRoster(env, project)).members, all));
 }
 
 // "I'll pick them up": claim (or release) airport pickups for some arrivals.
-async function handlePickup(req, env) {
+async function handlePickup(req, env, url) {
+  const project = projectOf(url);
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
-  const { users, user } = await caller(env, body.name, body.token);
+  const { members, user } = await caller(env, project, body.name, body.token);
   if (!user) return j({ ok: false, error: '先登录' });
-  const all = await updateFlights(env, all => {
+  const all = await updateFlights(env, project, all => {
     for (const who of Array.isArray(body.who) ? body.who.slice(0, 30) : []) {
       const key = cleanName(who).toLowerCase();
       if (!all[key]?.arrival) continue;
@@ -111,7 +121,7 @@ async function handlePickup(req, env) {
     }
     return all;
   });
-  return j(view(users, all));
+  return j(view(members, all));
 }
 
 // Airport search for the form: exact code first, then code / city / name prefix, then contains.
@@ -136,7 +146,7 @@ function handleAirports(req, env, url) {
 // users/retire.js), and clear their name from anyone's pickup claim.
 export async function scrubUserFromFlights(env, user) {
   const key = user.name.toLowerCase();
-  await updateFlights(env, all => {
+  for (const project of PROJECT_KEYS) await updateFlights(env, project, all => {
     delete all[key];
     for (const r of Object.values(all)) {
       if (r && String(r.pickupBy || '').toLowerCase() === key) r.pickupBy = '';

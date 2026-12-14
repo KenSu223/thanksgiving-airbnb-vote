@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { homeView } from '../../lib/config.js';
 import L from 'leaflet';
 import { addLightGray } from '../../lib/tiles.js';
 import { cooperativeGestures, addHomeButton } from '../../lib/mapTools.js';
@@ -41,7 +42,7 @@ export default function ListingMap({ items, T, token, fitKey, visible, hotId, on
     m.invalidateSize();
     if (pts.length === 1) m.setView(pts[0], 12);
     else if (pts.length) m.fitBounds(pts, { padding: [40, 40], maxZoom: 13 });
-    else m.setView([39.2, -105.3], 7);
+    else m.setView(...homeView());
   };
 
   // 第一次看得见的时候才建地图（藏着的时候量不到尺寸）
@@ -49,7 +50,7 @@ export default function ListingMap({ items, T, token, fitKey, visible, hotId, on
     if (!visible || map.current) return;
     const m = L.map(box.current, { scrollWheelZoom: false, zoomControl: true, attributionControl: true, zoomSnap: 0.25, dragging: false });
     addLightGray(m);
-    m.setView([39.2, -105.3], 7); // 科罗拉多中部，等房源坐标来了再缩放
+    m.setView(...homeView()); // 这趟行程的地方，等房源坐标来了再缩放
     m.on('click', () => m.scrollWheelZoom.enable()); // 点一下地图之后才允许滚轮缩放，免得滚页面时误缩放
     m.on('mouseout', () => m.scrollWheelZoom.disable());
     cooperativeGestures(m); // 单指划过不抢滚动，双指才拖动

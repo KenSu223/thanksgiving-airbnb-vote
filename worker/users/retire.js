@@ -4,8 +4,9 @@
 // the next time anyone loads the member list (GET /api/users — every page
 // load does) the account is removed thoroughly: listing/food/activity votes,
 // saved flights, split expenses and shares, car seats and luggage, to-do
-// assignments and comments, Secret Angel prefs and draw seat (each feature's
-// scrubUserFrom* does its own part), plus the game records and chat messages
+// assignments and comments, Secret Angel prefs and draw seat, in every project
+// (each feature's scrubUserFrom* does its own part), their place on each
+// project's member list, plus the game records and chat messages
 // inside the Durable Objects, reached through their bindings below. Cards and
 // restaurants they added stay (others may have voted on them).
 //
@@ -27,6 +28,7 @@ import { scrubUserFromAngel } from '../angel/routes.js';
 import { scrubUserFromPolls } from '../polls/routes.js';
 import { scrubUserFromCars } from '../cars/routes.js';
 import { scrubUserFromTodos } from '../todos/routes.js';
+import { scrubUserFromProjects } from '../projects/store.js';
 
 // 2026-10-17: the test account "PM Test" goes (asked for in chat) — once
 // only. (2026-10-15 → 2026-10-16 a plain "PM Test" entry sat here, and every
@@ -59,6 +61,7 @@ export async function removeUser(env, target) {
   await scrubUserFromAngel(env, target);
   await scrubUserFromCars(env, target);
   await scrubUserFromTodos(env, target);
+  await scrubUserFromProjects(env, target);
   // The games keep their records in their own Durable Objects; ask each one
   // to drop this person. The path is internal: the public worker never
   // routes /scrub-user to a game object, so the objects can trust it. A game

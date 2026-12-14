@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { homeView } from '../../lib/config.js';
 import L from 'leaflet';
 import { addSatellite } from '../../lib/tiles.js';
 import { cooperativeGestures, addHomeButton } from '../../lib/mapTools.js';
@@ -41,14 +42,14 @@ export default function ActivitiesMap({ items, token, visible, onFocus }) {
     m.invalidateSize();
     if (pts.length === 1) m.setView(pts[0], 13);
     else if (pts.length) m.fitBounds(pts, { padding: [40, 40], maxZoom: 12 });
-    else m.setView([39.2, -105.3], 7);
+    else m.setView(...homeView());
   };
 
   useEffect(() => {
     if (!visible || map.current) return;
     const m = L.map(box.current, { scrollWheelZoom: false, zoomSnap: 0.25, dragging: false });
     addSatellite(m);
-    m.setView([39.2, -105.3], 7);
+    m.setView(...homeView());
     m.on('click', () => m.scrollWheelZoom.enable());
     m.on('mouseout', () => m.scrollWheelZoom.disable());
     cooperativeGestures(m); // 单指划过不抢滚动，双指才拖动

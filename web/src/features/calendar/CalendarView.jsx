@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { TRIPS } from '../../lib/config.js';
 import { useSession } from '../../session/SessionContext.jsx';
+import { useProject } from '../../session/ProjectContext.jsx';
 import { ALL, byDay, eventTime, flightEvents, stayEvents } from './agenda.js';
 import JourneyMap from './JourneyMap.jsx';
 
@@ -28,7 +29,8 @@ function Event({ e }) {
 
 // 📅 日历：每个人按天看自己的安排（住宿 + 航班；以后加餐厅和活动的报名）
 export default function CalendarView({ active }) {
-  const { name, users } = useSession();
+  const { name } = useSession();
+  const { P, members } = useProject();
   const [who, setWho] = useState(null);
   const [listings, setListings] = useState({});
   const [votes, setVotes] = useState({});
@@ -58,9 +60,9 @@ export default function CalendarView({ active }) {
         <label className="text-sm font-bold">看谁的日程</label>
         <select value={me} onChange={e => setWho(e.target.value)} className="border rounded-full px-3 py-1.5 text-sm">
           <option value={ALL}>👥 所有人</option>
-          {users.map(u => <option key={u.name} value={u.name}>{u.name}{u.name === name ? '（我）' : ''}</option>)}
+          {members.map(n => <option key={n} value={n}>{n}{n === name ? '（我）' : ''}</option>)}
         </select>
-        <span className="text-xs text-slate-500">时间都是丹佛时间 · 住宿按每段行程票数最高的那间 · 餐厅和活动报名之后也会出现在这里</span>
+        <span className="text-xs text-slate-500">时间都是{P.tzName}时间 · 住宿按每段行程票数最高的那间 · 餐厅和活动报名之后也会出现在这里</span>
       </section>
 
       {loaded && <JourneyMap people={people} who={me} listings={listings} votes={votes} visible={active} />}

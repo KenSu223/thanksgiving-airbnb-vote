@@ -8,7 +8,8 @@ import { cooperativeGestures, addHomeButton } from '../../lib/mapTools.js';
 // a result — or just tap the map / drag the pin — then save. The name
 // field is what the card shows; clicking the map pre-fills it from a
 // reverse lookup unless the user has typed their own.
-const DENVER = [39.75, -104.99];
+import { homeView } from '../../lib/config.js';
+
 
 export default function LocationPicker({ initial, onSave, onClose }) {
   const box = useRef(null);
@@ -60,11 +61,11 @@ export default function LocationPicker({ initial, onSave, onClose }) {
     addSatellite(m);
     map.current = m;
     if (initial && initial.lat != null) m.setView([initial.lat, initial.lng], 13);
-    else m.setView(DENVER, 9);
+    else m.setView(homeView()[0], 9);
     cooperativeGestures(m); // 弹窗里单指划过不抢滚动，双指才拖动
-    addHomeButton(m, () => { // 回到打开时的视角（已有地点看地点，没有看丹佛）
+    addHomeButton(m, () => { // 回到打开时的视角（已有地点看地点，没有看这趟行程的城市）
       if (initial && initial.lat != null) m.setView([initial.lat, initial.lng], 13);
-      else m.setView(DENVER, 9);
+      else m.setView(homeView()[0], 9);
     });
     m.on('click', e => { dropPin(e.latlng.lat, e.latlng.lng); reverseName(e.latlng.lat, e.latlng.lng); });
     if (initial && initial.lat != null) dropPin(initial.lat, initial.lng);

@@ -4,7 +4,8 @@
 // imports the legacy KV value on first read.
 import { j, uid } from '../lib/http.js';
 import { readDoc, transact } from '../lib/store.js';
-import { TRIPS } from '../config/trips.js';
+import { TRIPS, DEFAULT_PROJECT, isProject } from '../config/trips.js';
+import { addMembers } from '../projects/store.js';
 import { getState, updateState } from '../listings/state.js';
 
 // Names are account identity, so they are normalized hard: invisible
@@ -115,8 +116,17 @@ export async function migrateDeviceVotes(env, user, oldToken) {
   }
 }
 
+// Which project a brand-new account joins: the one its page is in (?p=…). The
+// project picker sends p=- (no project yet: join nothing); a request with no p
+// at all is a page from before projects, which only ever showed the first one.
+const joinTarget = url => {
+  const p = url && url.searchParams.get('p');
+  return p == null ? DEFAULT_PROJECT : isProject(p) ? p : null;
+};
+
 // Log in as an existing name, or create it. Names are unique (case-insensitive).
-async function handleLogin(req, env) {
+// A new account becomes a member of the project it was made in.
+async function handleLogin(req, env, url) {
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
   const name = cleanName(body.name);
@@ -130,8 +140,10 @@ async function handleLogin(req, env) {
   if (existing && existing.pinHash && String(body.token || '') !== existing.token) {
     return j({ ok: true, needPin: true, name: existing.name, users: publicUsers(allUsers) });
   }
+  let created = false;
   const { user, users } = await updateUsers(env, users => {
     let user = users.find(u => sameName(u.name, name));
+    created = !user;
     if (!user) {
       const token = String(body.token || '').slice(0, 80) || uid();
       user = { name, token: users.some(u => u.token === token) ? uid() : token, createdAt: Date.now() };
@@ -140,15 +152,17 @@ async function handleLogin(req, env) {
     return { user, users };
   });
   await migrateDeviceVotes(env, user, String(body.token || ''));
+  if (created && joinTarget(url)) await addMembers(env, joinTarget(url), [user.name]);
   return j({ ok: true, user: { name: user.name, token: user.token }, users: publicUsers(users) });
 }
 
-async function handleMemberAdd(req, env) {
+async function handleMemberAdd(req, env, url) {
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
   const name = cleanName(body.name);
   if (!name) return j({ ok: false, error: '名字是必填的' });
   const users = await addUsers(env, [name]);
+  if (joinTarget(url)) await addMembers(env, joinTarget(url), [canonName(users, name)]);
   return j({ ok: true, users: publicUsers(users) });
 }
 

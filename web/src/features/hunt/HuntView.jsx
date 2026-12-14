@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
-import { TRIPS } from '../../lib/config.js';
+import { useProject } from '../../session/ProjectContext.jsx';
 import { load, save } from '../../lib/storage.js';
 import { reduceMotion } from '../../lib/motion.js';
 import { useSession } from '../../session/SessionContext.jsx';
@@ -22,7 +22,7 @@ import './hunt.css';
 const REORDER_DELAY = 700; // 投票后先在原位更新，过一会儿再按新票数重排
 
 export default function HuntView({ trip, active }) {
-  const T = TRIPS[trip];
+  const T = useProject().trips[trip];
   const { token, name, ensureName } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
