@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
-import { fmtMoney } from '../../lib/format.js';
+import { fmtMoney, sameName } from '../../lib/format.js';
 import PeoplePicker from './PeoplePicker.jsx';
 
 // 记一笔支出。分摊默认全选：记的是「取消勾选的人」，名单后来变长也自动带上新人
@@ -10,18 +10,26 @@ export default function ExpenseForm({ names, me, onSaved }) {
   const [paidBy, setPaidBy] = useState('');
   const [unchecked, setUnchecked] = useState([]);
   const [msg, setMsg] = useState('');
-  const payer = names.includes(paidBy) ? paidBy : names.includes(me) ? me : names[0] || '';
+  const sending = useRef(false);
+  // 付款人默认是自己；没登录就不替人选——选错付款人，所有人的账都跟着错
+  const payer = names.includes(paidBy) ? paidBy : names.find(n => me && sameName(n, me)) || '';
   const checked = names.filter(n => !unchecked.includes(n));
   const amountUSD = amount ? Number(amount) : 0;
   const perPerson = amountUSD > 0 && checked.length ? Math.round(amountUSD * 100 / checked.length) : null;
 
   async function add() {
     if (!amountUSD) { setMsg('还差金额'); return; }
-    if (!payer) { setMsg('还没有可记账的成员'); return; }
+    if (!payer) { setMsg(names.length ? '先选谁付的钱' : '这趟行程还没有成员，先在上面加人'); return; }
     if (!checked.length) { setMsg('至少选一个人来分摊'); return; }
-    const r = await api('/api/expense', 'POST', { description: desc.trim(), amountUSD, paidBy: payer, splitAmong: checked });
-    if (r.ok) { setDesc(''); setAmount(''); setMsg('记好了 ✅'); onSaved(r); }
-    else setMsg(r.error || '记账失败，稍后再试');
+    if (sending.current) return; // 连点两下只记一笔
+    sending.current = true; setMsg('正在记…');
+    try {
+      const r = await api('/api/expense', 'POST', { description: desc.trim(), amountUSD, paidBy: payer, splitAmong: checked });
+      if (r.ok) { setDesc(''); setAmount(''); setMsg('记好了 ✅'); onSaved(r); }
+      else setMsg(r.error || '记账失败，稍后再试');
+    } catch (e) {
+      setMsg('没连上，不确定记上没有：先看下面的支出记录，没有再记一次');
+    } finally { sending.current = false; }
   }
 
   const field = 'w-full border-2 border-slate-200 focus:border-indigo-400 outline-none rounded-xl px-3 py-2 bg-white/80 text-sm';
@@ -36,6 +44,7 @@ export default function ExpenseForm({ names, me, onSaved }) {
         <label className="block">
           <span className="block text-xs font-medium text-slate-500 mb-1.5">谁付的钱</span>
           <select value={payer} onChange={e => setPaidBy(e.target.value)} className={field}>
+            {!payer && <option value="">请选择</option>}
             {names.map(n => <option key={n}>{n}</option>)}
           </select>
         </label>

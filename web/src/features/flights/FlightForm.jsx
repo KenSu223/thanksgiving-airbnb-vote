@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useSession } from '../../session/SessionContext.jsx';
+import { useProject } from '../../session/ProjectContext.jsx';
+import { TRIPS, current } from '../../lib/config.js';
 import AirportInput from './AirportInput.jsx';
 
-const HOME = 'DEN'; // 默认飞到 / 飞离丹佛
-const blank = kind => ({ flight: '', date: kind === 'arrival' ? '2026-11-25' : '2026-11-29', from: kind === 'arrival' ? '' : HOME, to: kind === 'arrival' ? HOME : '', dep: '', arr: '' });
+// 空表单：默认飞到 / 飞离这趟行程的机场（Denver 那趟是 DEN，Dallas 是 DFW），日期是行程的第一天 / 最后一天
+function blank(kind) {
+  const home = current.P?.airport || '', legs = Object.values(TRIPS);
+  const first = legs.map(t => t.checkIn).sort()[0] || '', last = legs.map(t => t.checkOut).sort().pop() || '';
+  return { flight: '', date: kind === 'arrival' ? first : last, from: kind === 'arrival' ? '' : home, to: kind === 'arrival' ? home : '', dep: '', arr: '' };
+}
 const toForm = (f, kind) => (f ? { flight: f.flight, date: f.date, from: f.from.iata, to: f.to.iata, dep: f.dep, arr: f.arr } : blank(kind));
 const filled = f => !!f.flight.trim(); // 没填航班号的那一段不存
 const lookup = f => 'https://www.google.com/search?q=' + encodeURIComponent(f.flight + ' ' + f.date + ' flight');
@@ -32,7 +38,10 @@ function Leg({ title, kind, f, set }) {
 
 // 填航班：默认填自己的，也可以帮没用这个网站的朋友填
 export default function FlightForm({ people, onSaved }) {
-  const { name, token, users, openLogin } = useSession();
+  const { name, token, openLogin } = useSession();
+  const { members } = useProject();
+  // 能帮谁填：这趟行程的成员；自己还不是成员也能填自己的（存了就算加入）
+  const whoList = !name || members.includes(name) ? members : [name, ...members];
   const [who, setWho] = useState(name);
   const [arrival, setArrival] = useState(blank('arrival'));
   const [departure, setDeparture] = useState(blank('departure'));
@@ -70,7 +79,7 @@ export default function FlightForm({ people, onSaved }) {
         <>
           <div className="flex flex-wrap items-center gap-3 mb-4 mt-4">
             <select value={who} onChange={e => setWho(e.target.value)} className="border rounded-full px-3 py-1 text-sm">
-              {users.map(u => <option key={u.name} value={u.name}>{u.name === name ? u.name + '（我）' : '帮 ' + u.name + ' 填'}</option>)}
+              {whoList.map(n => <option key={n} value={n}>{n === name ? n + '（我）' : '帮 ' + n + ' 填'}</option>)}
             </select>
             <label className="inline-flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={noFlight} onChange={e => setNoFlight(e.target.checked)} /> 不坐飞机（开车来 / 本来就在当地）</label>
           </div>

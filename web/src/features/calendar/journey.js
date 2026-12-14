@@ -4,7 +4,7 @@
 // 每一步（step）是同时动的几段路（legs）；地图按步播放，下面的站点条也是按步列的。
 import { TRIPS } from '../../lib/config.js';
 import { arc, bend, km } from '../../lib/geo.js';
-import { ALL, dateOf, tripStay } from './agenda.js';
+import { ALL, dateOf, tripStay, tzNow } from './agenda.js';
 import { localTime } from '../flights/plan.js';
 
 export const COLORS = ['#4f46e5', '#e11d48', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#2563eb'];
@@ -34,7 +34,6 @@ const overlaps = (T, p) => {
   return T.checkIn < to && T.checkOut > from;
 };
 const driveStep = (from, to, title, when) => ({ kind: 'drive', legs: [driveLeg(from, to, '#0f172a')], title, when: when + ' · 约 ' + driveHours(from, to) + ' 小时车程', to });
-const tz = 'America/Denver';
 
 export function buildJourney(people, who, listingsByTrip, votes) {
   const all = who === ALL;
@@ -46,7 +45,7 @@ export function buildJourney(people, who, listingsByTrip, votes) {
     let at = null;
     if (p && p.arrival) {
       const f = p.arrival;
-      steps.push({ kind: 'flight', legs: [flightLeg(f, COLORS[0], p.name)], title: f.from.iata + ' → ' + f.to.iata + ' · ' + f.flight, when: md(dateOf(f.arrUtc)) + ' ' + localTime(f.arrUtc, tz, false) + ' 落地', to: airport(f.to) });
+      steps.push({ kind: 'flight', legs: [flightLeg(f, COLORS[0], p.name)], title: f.from.iata + ' → ' + f.to.iata + ' · ' + f.flight, when: md(dateOf(f.arrUtc)) + ' ' + localTime(f.arrUtc, tzNow(), false) + ' 落地', to: airport(f.to) });
       at = airport(f.to);
     }
     for (const s of homes.filter(s => overlaps(TRIPS[s.key], p))) {
@@ -58,7 +57,7 @@ export function buildJourney(people, who, listingsByTrip, votes) {
     if (p && p.departure) {
       const f = p.departure, ap = airport(f.from);
       if (at && at.id !== ap.id) steps.push(driveStep(at, ap, '去 ' + f.from.iata + ' 还车', md(dateOf(f.depUtc))));
-      steps.push({ kind: 'flight', legs: [flightLeg(f, COLORS[0], p.name)], title: f.from.iata + ' → ' + f.to.iata + ' · ' + f.flight, when: md(dateOf(f.depUtc)) + ' ' + localTime(f.depUtc, tz, false) + ' 起飞', to: airport(f.to) });
+      steps.push({ kind: 'flight', legs: [flightLeg(f, COLORS[0], p.name)], title: f.from.iata + ' → ' + f.to.iata + ' · ' + f.flight, when: md(dateOf(f.depUtc)) + ' ' + localTime(f.depUtc, tzNow(), false) + ' 起飞', to: airport(f.to) });
     }
   } else {
     const arr = travelers.filter(p => p.arrival), dep = travelers.filter(p => p.departure);

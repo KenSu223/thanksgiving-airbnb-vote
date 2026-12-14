@@ -5,7 +5,7 @@
 import { DEFAULT_TRIP, TRIPS } from '../config/trips.js';
 import { readDoc, transact } from '../lib/store.js';
 
-export const foodKey = trip => 'food:' + (TRIPS[trip] ? trip : DEFAULT_TRIP) + ':v1';
+export const foodKey = trip => 'food:' + (typeof trip === 'string' && Object.hasOwn(TRIPS, trip) ? trip : DEFAULT_TRIP) + ':v1';
 
 const normalize = food => {
   if (!food || typeof food !== 'object') food = {};

@@ -4,7 +4,7 @@
 // forecast is refreshed at most every 3 hours. So Open-Meteo sees a few calls
 // a day no matter how many people open the page.
 import { j } from '../lib/http.js';
-import { tripOf } from '../config/trips.js';
+import { tripFor } from '../projects/store.js';
 import { fetchForecast, fetchHistory, stayDays } from './openmeteo.js';
 
 const FORECAST_TTL_MS = 3 * 60 * 60 * 1000;
@@ -28,7 +28,7 @@ async function placeWeather(env, place, days) {
 }
 
 async function handleWeather(req, env, url) {
-  const trip = tripOf(url.searchParams.get('trip'));
+  const trip = await tripFor(env, url.searchParams.get('trip'));
   const q = url.searchParams;
   const lat = q.has('lat') ? Number(q.get('lat')) : NaN, lng = q.has('lng') ? Number(q.get('lng')) : NaN; // Number(null) would be 0
   if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return j({ ok: false, error: 'lat/lng required' }, 400);

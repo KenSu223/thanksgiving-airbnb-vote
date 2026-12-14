@@ -3,15 +3,19 @@
 // always among them) so a stranger can pick them a gift; then anyone draws who
 // gives a gift to whom (everyone has the same rights — there's no admin;
 // the draw, a reshuffle and leaving someone out are logged with who did it). Each person is only ever sent their
-// own match. Stored in the store (worker/store) under angel:v1 — its old
-// KV key, imported on first read — keyed by lower-cased user name.
+// own match. One per project (?p=…): its members are who can be drawn. Stored
+// in the store (worker/store) under angel:v1 for the first project — its old
+// KV key, imported on first read — and angel:<project>:v1 for the others,
+// keyed by lower-cased user name.
 import { j } from '../lib/http.js';
 import { readDoc, transact } from '../lib/store.js';
-import { cleanName, getUsers, sameName } from '../users/users.js';
+import { cleanName, sameName } from '../users/users.js';
+import { PROJECT_KEYS, docKey, projectOf } from '../config/trips.js';
+import { addMembers, getRoster } from '../projects/store.js';
 import { drawCycle, removeFromCycle, MIN_DRAW } from './draw.js';
 import { cleanAnswers, answersError } from '../../web/src/features/angel/questions.js';
 
-const ANGEL_KEY = 'angel:v1';
+const angelKey = project => docKey('angel', project);
 const KEEP_LOG = 20;
 
 const emptyAngel = () => ({ prefs: {}, excluded: [], draw: null });
@@ -25,16 +29,16 @@ const normalizeAngel = a => {
   return a;
 };
 
-async function getAngel(env) {
-  const { doc } = await readDoc(env, ANGEL_KEY);
+async function getAngel(env, project) {
+  const { doc } = await readDoc(env, angelKey(project));
   return normalizeAngel(doc);
 }
 
 // fn(a) mutates the freshest angel document and returns the handler's
 // result; the commit is version-checked (see lib/store.js), so two
 // people saving wishes in the same second can't erase each other.
-async function updateAngel(env, fn) {
-  return transact(env, ANGEL_KEY, async doc => {
+async function updateAngel(env, project, fn) {
+  return transact(env, angelKey(project), async doc => {
     const a = normalizeAngel(doc);
     const result = await fn(a);
     return { doc: a, result };
@@ -42,17 +46,24 @@ async function updateAngel(env, fn) {
 }
 
 // The caller, if their name and token match the user list (same check as
-// sitting down at Blackjack).
-async function caller(env, name, token) {
-  const users = await getUsers(env);
-  const user = users.find(u => sameName(u.name, cleanName(name)));
-  return user && token && user.token === token ? { users, user, key: user.name.toLowerCase() } : { users };
+// sitting down at Blackjack). `users` is the project's members: the people this
+// Secret Angel is among. join: the caller is doing something only someone on
+// the trip would (answering the questions), so they become a member.
+async function caller(env, project, name, token, join) {
+  const { users: all, members } = await getRoster(env, project);
+  const user = all.find(u => sameName(u.name, cleanName(name)));
+  if (!(user && token && user.token === token)) return { users: members };
+  if (join && !members.includes(user)) {
+    await addMembers(env, project, [user.name]);
+    return { users: (await getRoster(env, project)).members, user, key: user.name.toLowerCase() };
+  }
+  return { users: members, user, key: user.name.toLowerCase() };
 }
 
 // Who did what, newest last (shown under the draw).
 const note = (a, by, what) => { a.log.push({ by, what, at: Date.now() }); if (a.log.length > KEEP_LOG) a.log.splice(0, a.log.length - KEEP_LOG); };
 
-// Who's in: every user nobody has left out.
+// Who's in: every member nobody has left out.
 const roster = (users, a) => users
   .map(u => ({ key: u.name.toLowerCase(), name: u.name }))
   .filter(u => !a.excluded.includes(u.key))
@@ -85,19 +96,21 @@ function view(users, a, me) {
 }
 
 async function handleGet(req, env, url) {
-  const { users, key } = await caller(env, url.searchParams.get('name'), url.searchParams.get('token'));
-  return j(view(users, await getAngel(env), key));
+  const project = projectOf(url);
+  const { users, key } = await caller(env, project, url.searchParams.get('name'), url.searchParams.get('token'));
+  return j(view(users, await getAngel(env, project), key));
 }
 
-async function handlePrefs(req, env) {
+async function handlePrefs(req, env, url) {
+  const project = projectOf(url);
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
-  const { users, key } = await caller(env, body.name, body.token);
+  const { users, key } = await caller(env, project, body.name, body.token, true);
   if (!key) return j({ ok: false, error: '先登录' });
   const answers = cleanAnswers(body.answers);
   const wrong = answersError(answers);
   if (wrong) return j({ ok: false, error: wrong });
-  const a = await updateAngel(env, a => {
+  const a = await updateAngel(env, project, a => {
     a.prefs[key] = { answers, updatedAt: Date.now() }; // replaces any old category wishes
     return a;
   });
@@ -105,12 +118,13 @@ async function handlePrefs(req, env) {
 }
 
 // Anyone: leave someone out (or back in), e.g. a name on the list who isn't coming.
-async function handleExclude(req, env) {
+async function handleExclude(req, env, url) {
+  const project = projectOf(url);
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
-  const { users, user, key } = await caller(env, body.name, body.token);
+  const { users, user, key } = await caller(env, project, body.name, body.token);
   const target = cleanName(body.target).toLowerCase();
-  const out = await updateAngel(env, a => {
+  const out = await updateAngel(env, project, a => {
     if (!key) return { error: '先登录' };
     const t = users.find(u => u.name.toLowerCase() === target);
     if (!t) return { error: '没有这个人' };
@@ -139,11 +153,12 @@ async function handleExclude(req, env) {
 // answers as soon as they're in. People who register after a draw join at the
 // next reshuffle. A redraw only replaces the pairings; answers are never
 // touched here.
-async function handleDraw(req, env) {
+async function handleDraw(req, env, url) {
+  const project = projectOf(url);
   let body = {};
   try { body = await req.json() || {}; } catch (e) { /* ignore */ }
-  const { users, user, key } = await caller(env, body.name, body.token);
-  const out = await updateAngel(env, a => {
+  const { users, user, key } = await caller(env, project, body.name, body.token);
+  const out = await updateAngel(env, project, a => {
     if (!key) return { error: '先登录再抽签' };
     const pool = roster(users, a);
     if (pool.length < MIN_DRAW) return { error: '至少要 ' + MIN_DRAW + ' 个人才能抽（两个人只能互送；现在 ' + pool.length + ' 人）' };
@@ -164,11 +179,28 @@ async function handleDraw(req, env) {
 // of the circle stays intact; with fewer than three left (two could only swap), the draw goes.
 export async function scrubUserFromAngel(env, user) {
   const key = user.name.toLowerCase();
-  await updateAngel(env, a => {
+  for (const project of PROJECT_KEYS) await updateAngel(env, project, a => {
     delete a.prefs[key];
     a.excluded = a.excluded.filter(k => k !== key);
     if (a.draw && a.draw.pairs && key in a.draw.pairs) {
       const pairs = removeFromCycle(a.draw.pairs, key); // same as leaving someone out
+      if (pairs) a.draw.pairs = pairs; else a.draw = null;
+    }
+    return a;
+  });
+}
+
+// Someone taken off the project's members (projects/routes.js): out of the
+// circle like anyone left out, so nobody is left giving to a person who isn't
+// coming. Their answers stay, in case they are added back.
+export async function dropMemberFromAngel(env, project, name) {
+  const key = name.toLowerCase();
+  const a = await getAngel(env, project);
+  if (!(a.draw && a.draw.pairs && key in a.draw.pairs) && !a.excluded.includes(key)) return;
+  await updateAngel(env, project, a => {
+    a.excluded = a.excluded.filter(k => k !== key);
+    if (a.draw && a.draw.pairs && key in a.draw.pairs) {
+      const pairs = removeFromCycle(a.draw.pairs, key);
       if (pairs) a.draw.pairs = pairs; else a.draw = null;
     }
     return a;

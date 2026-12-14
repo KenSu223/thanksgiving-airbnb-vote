@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useSession } from '../../session/SessionContext.jsx';
+import { useProject } from '../../session/ProjectContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { QUESTIONS, answersError, cleanAnswers } from './questions.js';
@@ -13,10 +14,11 @@ import './angel.css';
 
 // Secret Angel：大家可能互相不熟，所以每人先从十张问题卡片里挑五张（QuestionPicker，「不能送的」必答，
 // questions.js），再一张一张回答（QuestionDeck），最后看答好的五张（AnswerCards）；天使拿着答案挑礼物；然后谁都可以抽签（没有管理员，大家一样；抽签、重抽、排除谁都会记下是谁做的），
-// 每个人只看得到自己要送给谁。抽签把所有注册的人（排除的除外，答没答题都算）随机排成一个圈（worker/angel/draw.js），
+// 每个人只看得到自己要送给谁。抽签把这趟行程的所有成员（排除的除外，答没答题都算）随机排成一个圈（worker/angel/draw.js），
 // 抽签之后才来的人等下一次 Shuffle；重抽不清任何人的答案。
 export default function AngelView({ active }) {
-  const { name, token, users, openLogin } = useSession();
+  const { name, token, openLogin } = useSession();
+  const { members } = useProject();
   const toast = useToast();
   const confirm = useConfirm();
   const [data, setData] = useState(null);
@@ -36,7 +38,7 @@ export default function AngelView({ active }) {
   const load = useCallback(async () => {
     try { apply(await api('/api/angel?name=' + encodeURIComponent(name) + '&token=' + encodeURIComponent(token))); } catch (e) {}
   }, [name, token, apply]);
-  useEffect(() => { if (active) load(); }, [active, load, users.length]);
+  useEffect(() => { if (active) load(); }, [active, load, members.length]);
 
   // 服务器上的答案载入表单（以前选礼物分类的人这里是空的）
   const mine = data?.mine;
@@ -55,7 +57,7 @@ export default function AngelView({ active }) {
   async function draw() {
     const ok = data.drawn
       ? await confirm({ title: '重新抽签？', message: '已经抽过了。重新抽会把所有人（排除的除外）重新随机排一圈，每个人的结果都会变；答案不会清掉。会记下是你重抽的。确定吗？', confirmText: '重新抽' })
-      : await confirm({ title: '开始抽签？', message: '所有注册的人（排除的除外）随机排成一个圈，每人送下一个人，大家马上就能看到自己要送给谁。还没答题的人也在里面。会记下是你抽的。', confirmText: '抽签' });
+      : await confirm({ title: '开始抽签？', message: '这趟行程的所有成员（排除的除外）随机排成一个圈，每人送下一个人，大家马上就能看到自己要送给谁。还没答题的人也在里面。会记下是你抽的。', confirmText: '抽签' });
     if (!ok) return;
     if (await post('/api/angel/draw', {})) toast('🎲 抽好了！大家去拆信封吧');
   }
@@ -74,7 +76,7 @@ export default function AngelView({ active }) {
   );
   if (!data) return <p className="text-slate-400 text-center py-10">加载中…</p>;
 
-  // 抽签池：所有注册的人，排除的除外（答没答题都算）；抽签之后才来的人要等下一次 Shuffle
+  // 抽签池：这趟行程的所有成员，排除的除外（答没答题都算）；抽签之后才来的人要等下一次 Shuffle
   const people = data.people.filter(p => !p.excluded);
   const notIn = data.drawn ? people.filter(p => !p.inDraw) : [];
   const unanswered = people.filter(p => !p.submitted);
@@ -90,7 +92,7 @@ export default function AngelView({ active }) {
     <div className="space-y-5">
       {data.drawn && (data.master
         ? <RevealCard master={data.master} drawnAt={data.drawnAt} me={name} />
-        : <section className="glass-card rounded-2xl p-5 text-sm text-slate-600">已经抽过签了，但这次没有你（你是抽签之后才来的，或者被排除了又加回来）。谁都可以在下面点「重新 Shuffle」把你加进来。</section>)}
+        : <section className="glass-card rounded-2xl p-5 text-sm text-slate-600">已经抽过签了，但这次没有你（你是抽签之后才加入这趟行程的，或者被排除了又加回来）。谁都可以在下面点「重新 Shuffle」把你加进来。</section>)}
 
       <section className="glass-card rounded-2xl p-5">
         <div className="mb-4">
@@ -133,7 +135,7 @@ export default function AngelView({ active }) {
             : data.drawn ? '已经抽过了（' + (data.drawnBy ? data.drawnBy + ' 抽的，' : '') + new Date(data.drawnAt).toLocaleString('zh-CN') + '）。'
               + (notIn.length ? '还不在圈里的：' + notIn.map(p => p.name).join('、') + '（抽签之后才来的），重新 Shuffle 就会把所有人一起排进去。' : '所有人都在圈里。')
               + '重抽会让每个人的结果都变，答案不会清掉。结果连你也看不到别人的。'
-            : '所有注册的人（' + people.length + ' 人，排除的除外）都会进圈：随机排成一个圈，每人送下一个人——不会抽到自己，每人只收一份，也不会两个人互送。'
+            : '这趟行程的所有成员（' + people.length + ' 人，排除的除外）都会进圈：随机排成一个圈，每人送下一个人——不会抽到自己，每人只收一份，也不会两个人互送。'
               + (unanswered.length ? '还没答题的（' + unanswered.map(p => p.name).join('、') + '）也在里面，TA 的天使先看到「还没答题」，答了马上能看到。' : '')
               + '来不了的人可以在上面点 ✕ 排除。'}
         </p>

@@ -15,6 +15,7 @@ import { routes as activityRoutes } from './activities/routes.js';
 import { routes as pollRoutes } from './polls/routes.js';
 import { routes as carRoutes } from './cars/routes.js';
 import { routes as todoRoutes } from './todos/routes.js';
+import { routes as projectRoutes } from './projects/routes.js';
 
 // The Durable Object classes must be exported from the entry module.
 export { BlackjackTable } from './blackjack/table.js';
@@ -31,7 +32,7 @@ export { GomokuHall } from './gomoku/hall.js';
 export { FishBoard } from './fishing/board.js';
 export { DoomBoard } from './doom/board.js';
 
-const ROUTES = { ...listingRoutes, ...userRoutes, ...authRoutes, ...retireRoutes, ...splitRoutes, ...foodRoutes, ...angelRoutes, ...weatherRoutes, ...activityRoutes, ...flightRoutes, ...pollRoutes, ...carRoutes, ...todoRoutes };
+const ROUTES = { ...listingRoutes, ...userRoutes, ...authRoutes, ...retireRoutes, ...splitRoutes, ...foodRoutes, ...angelRoutes, ...weatherRoutes, ...activityRoutes, ...flightRoutes, ...pollRoutes, ...carRoutes, ...todoRoutes, ...projectRoutes };
 
 export default {
   async fetch(request, env) {

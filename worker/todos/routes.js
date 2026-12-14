@@ -7,7 +7,8 @@
 // that thread, remembering whom it answered). You delete only your own; a
 // comment that already has replies leaves a 「删掉了」 marker so they keep context.
 //
-// Stored in the store (worker/store) under todos:v1:
+// One list per project (?p=…). Stored in the store (worker/store) under
+// todos:v1 for the first project and todos:<project>:v1 for the others:
 //   { items: [{ id, title, note, phase, due, assignees: [userKey], byKey, at,
 //               doneAt, doneByKey,
 //               comments: [{ id, byKey, text, at, replyTo, replyToKey, deleted }] }] }
@@ -16,9 +17,11 @@
 // (lib/store.js), so two people picking up the same task at once both land.
 import { j, uid } from '../lib/http.js';
 import { readDoc, transact } from '../lib/store.js';
-import { cleanName, getUsers, sameName } from '../users/users.js';
+import { cleanName, sameName } from '../users/users.js';
+import { PROJECT_KEYS, docKey, projectOf } from '../config/trips.js';
+import { addMembers, getRoster } from '../projects/store.js';
 
-const KEY = 'todos:v1';
+const docOf = project => docKey('todos', project);
 export const PHASES = ['pre', 'during', 'post'];
 const MAX_ITEMS = 300;
 const MAX_COMMENTS = 200, MAX_COMMENT = 500; // per task; characters per comment
@@ -28,19 +31,21 @@ const normalize = d => {
   if (!Array.isArray(d.items)) d.items = [];
   return d;
 };
-const getDoc = async env => normalize((await readDoc(env, KEY)).doc);
-async function update(env, fn) {
-  return transact(env, KEY, async doc => {
+const getDoc = async (env, project) => normalize((await readDoc(env, docOf(project))).doc);
+async function update(env, project, fn) {
+  return transact(env, docOf(project), async doc => {
     const d = normalize(doc);
     const result = (await fn(d)) || {};
     return result.error ? { result } : { doc: d, result };
   });
 }
 
-async function caller(env, name, token) {
-  const users = await getUsers(env);
+// users: every account (names on old tasks still resolve); members: who can be
+// put on a task in this project.
+async function caller(env, project, name, token) {
+  const { users, members } = await getRoster(env, project);
   const user = users.find(u => sameName(u.name, cleanName(name)));
-  return user && token && user.token === token ? { users, key: user.name.toLowerCase() } : { users };
+  return user && token && user.token === token ? { users, members, key: user.name.toLowerCase(), me: user.name } : { users, members };
 }
 const keyOf = (users, name) => { const u = users.find(x => sameName(x.name, cleanName(name))); return u ? u.name.toLowerCase() : null; };
 
@@ -80,76 +85,80 @@ function readFields(b, partial) {
 const readAssignees = (users, list) => [...new Set((Array.isArray(list) ? list : []).map(n => keyOf(users, n)).filter(Boolean))].slice(0, 20);
 
 async function body(req) { try { return await req.json() || {}; } catch (e) { return {}; } }
-const reply = async (env, users, out) => (out && out.error
-  ? j({ ...view(await getDoc(env), users), ok: false, error: out.error })
-  : j(view(await getDoc(env), users)));
+const reply = async (env, project, users, out) => (out && out.error
+  ? j({ ...view(await getDoc(env, project), users), ok: false, error: out.error })
+  : j(view(await getDoc(env, project), users)));
 
-async function handleGet(req, env) {
-  return j(view(await getDoc(env), await getUsers(env)));
+async function handleGet(req, env, url) {
+  const project = projectOf(url);
+  return j(view(await getDoc(env, project), (await getRoster(env, project)).users));
 }
 
-async function handleAdd(req, env) {
+async function handleAdd(req, env, url) {
+  const project = projectOf(url);
   const b = await body(req);
-  const { users, key } = await caller(env, b.name, b.token);
+  const { users, members, key } = await caller(env, project, b.name, b.token);
   if (!key) return j({ ok: false, error: '先登录再加待办' });
   const r = readFields(b, false);
   if (r.error) return j({ ok: false, error: r.error });
-  const item = { id: uid(), ...r.fields, assignees: readAssignees(users, b.assignees), byKey: key, at: Date.now(), doneAt: null, doneByKey: null };
-  const out = await update(env, d => {
+  const item = { id: uid(), ...r.fields, assignees: readAssignees(members, b.assignees), byKey: key, at: Date.now(), doneAt: null, doneByKey: null };
+  const out = await update(env, project, d => {
     if (d.items.length >= MAX_ITEMS) return { error: '待办太多了，先清掉一些做完的' };
     d.items.unshift(item);
     return { id: item.id };
   });
-  return reply(env, users, out);
+  return reply(env, project, users, out);
 }
 
 // One task, changed by someone signed in. fn(item, key) returns { error } or nothing.
-async function onItem(req, env, fn) {
+async function onItem(req, env, url, fn, joins) {
+  const project = projectOf(url);
   const b = await body(req);
-  const { users, key } = await caller(env, b.name, b.token);
+  const { users, members, key, me } = await caller(env, project, b.name, b.token);
   if (!key) return j({ ok: false, error: '先登录' });
-  const out = await update(env, d => {
+  if (joins && joins(b)) await addMembers(env, project, [me]); // taking a task on is being on the trip
+  const out = await update(env, project, d => {
     const t = d.items.find(x => x.id === b.id);
     if (!t) return { error: '这条待办不在了' };
-    return fn(t, key, b, users, d);
+    return fn(t, key, b, members, d);
   });
-  return reply(env, users, out);
+  return reply(env, project, users, out);
 }
 const canEdit = (t, key) => key === t.byKey;
 
 // Pick up a task (我来) or drop out of it.
-const handleClaim = (req, env) => onItem(req, env, (t, key, b) => {
+const handleClaim = (req, env, url) => onItem(req, env, url, (t, key, b) => {
   const set = new Set(t.assignees || []);
   if (b.claim === false) set.delete(key); else set.add(key);
   t.assignees = [...set];
-});
+}, b => b.claim !== false);
 
-// Set who's on it (whoever added it).
-const handleAssign = (req, env) => onItem(req, env, (t, key, b, users) => {
+// Set who's on it (whoever added it): members of the project only.
+const handleAssign = (req, env, url) => onItem(req, env, url, (t, key, b, users) => {
   if (!canEdit(t, key)) return { error: '只有加这条的人能指派' };
   t.assignees = readAssignees(users, b.assignees);
 });
 
 // Tick done / not done — anyone (it's the group's list).
-const handleDone = (req, env) => onItem(req, env, (t, key, b) => {
+const handleDone = (req, env, url) => onItem(req, env, url, (t, key, b) => {
   if (b.done === false) { t.doneAt = null; t.doneByKey = null; return; }
   t.doneAt = Date.now(); t.doneByKey = key;
 });
 
-const handleEdit = (req, env) => onItem(req, env, (t, key, b) => {
+const handleEdit = (req, env, url) => onItem(req, env, url, (t, key, b) => {
   if (!canEdit(t, key)) return { error: '只有加这条的人能改' };
   const r = readFields(b, true);
   if (r.error) return r;
   Object.assign(t, r.fields);
 });
 
-const handleDelete = (req, env) => onItem(req, env, (t, key, b, users, d) => {
+const handleDelete = (req, env, url) => onItem(req, env, url, (t, key, b, users, d) => {
   if (!canEdit(t, key)) return { error: '只有加这条的人能删' };
   d.items = d.items.filter(x => x.id !== t.id);
 });
 
 // Comment on a task, or reply ({ replyTo: commentId }).
-const handleComment = (req, env) => onItem(req, env, (t, key, b) => {
+const handleComment = (req, env, url) => onItem(req, env, url, (t, key, b) => {
   const text = String(b.text || '').trim().slice(0, MAX_COMMENT);
   if (!text) return { error: '写点什么再发' };
   t.comments = t.comments || [];
@@ -165,7 +174,7 @@ const handleComment = (req, env) => onItem(req, env, (t, key, b) => {
 });
 
 // Delete your own comment (one with replies stays as a 「删掉了」 marker).
-const handleCommentDelete = (req, env) => onItem(req, env, (t, key, b) => {
+const handleCommentDelete = (req, env, url) => onItem(req, env, url, (t, key, b) => {
   const list = t.comments || [];
   const c = list.find(x => x.id === b.commentId);
   if (!c || c.deleted) return { error: '这条评论不在了' };
@@ -182,7 +191,7 @@ function dropComment(t, c) {
 // A retired account (users/retire.js): off every task, their comments gone; tasks they added stay.
 export async function scrubUserFromTodos(env, user) {
   const key = user.name.toLowerCase();
-  await update(env, d => {
+  for (const project of PROJECT_KEYS) await update(env, project, d => {
     for (const t of d.items) {
       t.assignees = (t.assignees || []).filter(k => k !== key);
       if (t.doneByKey === key) t.doneByKey = null;

@@ -1,3 +1,4 @@
+import { TRIPS } from '../../lib/config.js';
 import { api } from '../../lib/api.js';
 
 // 天气类别 → emoji 和中文（数据在后端：worker/weather，按地点和日期缓存，大家共用）
@@ -16,7 +17,8 @@ export const KINDS = {
 const round = x => Math.round(x * 10) / 10; // 和后端一样按 0.1°（约 10 km）取整，附近的地点共用一份
 const cache = new Map(); // 这次打开页面里同一个行程 + 地点只查一次
 export function placeWeather(trip, lat, lng) {
-  const key = trip + '|' + round(lat) + ',' + round(lng);
+  const T = TRIPS[trip] || {};
+  const key = trip + '|' + T.checkIn + '|' + T.checkOut + '|' + round(lat) + ',' + round(lng); // 日期改了就是另一次查询
   if (!cache.has(key)) cache.set(key, api('/api/weather?trip=' + trip + '&lat=' + round(lat) + '&lng=' + round(lng)).then(r => {
     if (!r.ok) throw new Error('weather');
     if (r.days.some(d => !d.kind)) cache.delete(key); // 有几天没查到：下次显示时再问一次

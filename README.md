@@ -117,6 +117,14 @@ works for any group picking a place together.
   rather than per tab: `users:v1` (the name list people log in with, which is
   also the Split-that-bill member list) and `split:v1` (one expense ledger).
   Restaurants are per trip again: `food:nov25:v1` and `food:nov26:v1`.
+- **Projects**: the site holds more than one trip. A project
+  (`web/src/lib/projects.js`: `denver` with the `nov25` / `nov26` legs, `dallas`
+  with one leg) has its own members and its own data for every trip page; the
+  page opens on a picker (`#projects`) and sends `?p=<project>` with each call.
+  The first project keeps the keys above; another one's are
+  `split:<project>:v1` and so on. Accounts, games, chat and quick polls are
+  shared. Members and the Dallas dates are edited in the app
+  (`worker/projects/`); see ARCHITECTURE.md.
 - **Blackjack** (`GET /api/bj`, a WebSocket): the table lives in one Durable
   Object, `BlackjackTable` (SQLite-backed, which the free plan requires). The
   game runs there and every seated or watching client gets the whole table
